@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -37,6 +38,11 @@ import (
 )
 
 var version = "dev"
+
+// oAuthClientSecretPrefix is the prefix of Tailscale OAuth client secrets.
+// tsnet natively resolves auth keys with this prefix by exchanging the
+// secret for a short-lived API token and minting a per-registration key.
+const oAuthClientSecretPrefix = "tskey-client-" //nolint:gosec // G101: key-type prefix, not a credential
 
 func main() {
 	// Subcommand dispatch — must happen before flag.Parse().
@@ -82,6 +88,19 @@ func run() error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
+	// A Tailscale OAuth client secret can be used directly as the auth
+	// key: tsnet exchanges it for a short-lived API token and mints a
+	// per-registration auth key natively. Its defaults are wrong for
+	// tspages' long-lived servers though (ephemeral nodes, manual
+	// approval), so append safe defaults to a bare secret. Explicit
+	// query parameters are preserved.
+	cfg.Tailscale.AuthKey = appendOAuthKeyDefaults(cfg.Tailscale.AuthKey)
+	if strings.HasPrefix(cfg.Tailscale.AuthKey, oAuthClientSecretPrefix) && len(cfg.Tailscale.Tags) == 0 {
+		return fmt.Errorf("an OAuth client secret as auth_key requires tailscale.tags " +
+			"(the tags are applied to every tspages server and its minted keys); " +
+			"set tags in the config file or TSPAGES_TAGS")
+	}
+
 	var logLevel slog.Level
 	if err := logLevel.UnmarshalText([]byte(cfg.Server.LogLevel)); err != nil {
 		return fmt.Errorf("invalid log level %q: %w", cfg.Server.LogLevel, err)
@@ -124,10 +143,11 @@ func run() error {
 	// Control plane tsnet server — start it and listen before creating
 	// handlers so we can resolve the DNS suffix first.
 	srv := &tsnet.Server{
-		Hostname: cfg.Tailscale.Hostname,
-		Dir:      cfg.Tailscale.StateDir,
-		AuthKey:  cfg.Tailscale.AuthKey,
-		UserLogf: func(format string, args ...any) { slog.Debug(fmt.Sprintf(format, args...), "component", "tsnet") },
+		Hostname:      cfg.Tailscale.Hostname,
+		Dir:           cfg.Tailscale.StateDir,
+		AuthKey:       cfg.Tailscale.AuthKey,
+		AdvertiseTags: cfg.Tailscale.Tags,
+		UserLogf:      func(format string, args ...any) { slog.Debug(fmt.Sprintf(format, args...), "component", "tsnet") },
 	}
 	defer srv.Close()
 
@@ -219,6 +239,7 @@ func run() error {
 		Store:      store,
 		StateDir:   cfg.Tailscale.StateDir,
 		AuthKey:    cfg.Tailscale.AuthKey,
+		Tags:       cfg.Tailscale.Tags,
 		DNSSuffix:  dnsSuffix,
 		Defaults:   cfg.Defaults,
 		MaxSites:   cfg.Server.MaxSites,
@@ -418,4 +439,16 @@ func (w *statusWriter) WriteHeader(code int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
+}
+
+// appendOAuthKeyDefaults appends safe query parameters to a bare
+// Tailscale OAuth client secret used as an auth key. tsnet's built-in
+// OAuth handling defaults to ephemeral nodes and non-pre-authorized
+// registration, both wrong for tspages' long-lived servers. Explicit
+// parameters in the secret are preserved untouched.
+func appendOAuthKeyDefaults(authKey string) string {
+	if !strings.HasPrefix(authKey, oAuthClientSecretPrefix) || strings.Contains(authKey, "?") {
+		return authKey
+	}
+	return authKey + "?ephemeral=false&preauthorized=true"
 }

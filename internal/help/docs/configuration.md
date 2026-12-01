@@ -19,6 +19,7 @@ hostname = "pages"                              # control plane tsnet hostname (
 state_dir = "/var/lib/tspages"                  # tsnet state directory (default: "./state")
 auth_key = ""                                   # reusable, tagged key; or set TS_AUTHKEY env var
 capability = "tspages.mazetti.me/cap/pages"     # default; or set TSPAGES_CAPABILITY env
+tags = ["tag:pages"]                            # tags for all tspages servers (default; empty list = none)
 
 [server]
 data_dir = "/data"         # site storage root (default: "./data")
@@ -70,6 +71,7 @@ webhook settings -- remain config-file only.
 | `TSPAGES_HOSTNAME`       | `tailscale.hostname`      | Control plane tsnet hostname   |
 | `TSPAGES_STATE_DIR`      | `tailscale.state_dir`     | tsnet state directory          |
 | `TSPAGES_CAPABILITY`     | `tailscale.capability`    | Capability name for grants     |
+| `TSPAGES_TAGS`           | `tailscale.tags`          | Comma-separated; empty = none; defaults to `tag:pages` |
 | `TSPAGES_DATA_DIR`       | `server.data_dir`         | Site storage root              |
 | `TSPAGES_MAX_UPLOAD_MB`  | `server.max_upload_mb`    | Max upload size in MB          |
 | `TSPAGES_MAX_SITES`      | `server.max_sites`        | Max concurrent site servers    |
@@ -113,6 +115,32 @@ query_burst = 10         # (default: 10)
 
 Rate limiting runs after authentication, so authenticated users are keyed by their Tailscale login
 name. Anonymous requests on public Funnel sites are keyed by remote IP address.
+
+## OAuth client authentication
+
+A Tailscale OAuth client secret can be used directly as the auth key: tsnet (tspages' embedded
+Tailscale runtime) exchanges the secret for a short-lived API token and mints a per-registration
+auth key natively. Every server registration mints its own key at registration time, so keys
+never outlive their use and never need rolling or persistence.
+
+```toml
+[tailscale]
+tags = ["tag:pages"]
+auth_key = "tskey-client-..."        # or set TS_AUTHKEY
+```
+
+Two things to know:
+
+- **`tailscale.tags`** (default `["tag:pages"]`, env `TSPAGES_TAGS` comma-separated) is advertised
+  by every tspages server and applied to the keys tsnet mints, so a single set of grants targeting
+  the tag (e.g. `dst: ["tag:pages"]`) covers the control plane and every site. An explicitly empty
+  value -- `tags = []` or an empty `TSPAGES_TAGS` -- disables tags; Tailscale requires them on the
+  OAuth path, so tspages refuses to start with an untagged OAuth secret.
+- **Safe defaults are appended automatically.** tsnet's OAuth handling defaults to ephemeral nodes
+  and non-pre-authorized registration -- both wrong for tspages' long-lived servers -- so a bare
+  secret gets `?ephemeral=false&preauthorized=true` appended before use. Provide explicit query
+  parameters on the secret (Tailscale's documented syntax, e.g.
+  `tskey-client-...?ephemeral=false&preauthorized=true`) to override; they are preserved untouched.
 
 ## Docker
 
