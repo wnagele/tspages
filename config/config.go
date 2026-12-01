@@ -28,10 +28,11 @@ type RateLimitsConfig struct {
 }
 
 type TailscaleConfig struct {
-	Hostname   string `toml:"hostname"`
-	StateDir   string `toml:"state_dir"`
-	AuthKey    string `toml:"auth_key"`
-	Capability string `toml:"capability"`
+	Hostname   string   `toml:"hostname"`
+	StateDir   string   `toml:"state_dir"`
+	AuthKey    string   `toml:"auth_key"`
+	Capability string   `toml:"capability"`
+	Tags       []string `toml:"tags"`
 }
 
 type ServerConfig struct {
@@ -65,6 +66,21 @@ func Load(path string) (*Config, error) {
 	strDefault(&cfg.Tailscale.StateDir, "TSPAGES_STATE_DIR", "./state")
 	strDefault(&cfg.Tailscale.AuthKey, "TS_AUTHKEY", "")
 	strDefault(&cfg.Tailscale.Capability, "TSPAGES_CAPABILITY", "tspages.mazetti.me/cap/pages")
+	// tailscale.tags defaults to ["tag:pages"], settable via the
+	// TSPAGES_TAGS environment variable (comma-separated) or as a list
+	// in the config file. An explicitly empty value -- `tags = []` or an
+	// empty TSPAGES_TAGS -- means no tags; an unset one means the default.
+	if v, ok := os.LookupEnv("TSPAGES_TAGS"); ok {
+		cfg.Tailscale.Tags = nil
+		for _, tag := range strings.Split(v, ",") {
+			if tag = strings.TrimSpace(tag); tag != "" {
+				cfg.Tailscale.Tags = append(cfg.Tailscale.Tags, tag)
+			}
+		}
+	} else if !md.IsDefined("tailscale", "tags") {
+		cfg.Tailscale.Tags = []string{"tag:pages"}
+	}
+	// else: the TOML value (including an explicitly empty list) stands.
 	strDefault(&cfg.Server.DataDir, "TSPAGES_DATA_DIR", "./data")
 	strDefault(&cfg.Server.LogLevel, "TSPAGES_LOG_LEVEL", "warn")
 	strDefault(&cfg.Server.HealthAddr, "TSPAGES_HEALTH_ADDR", "")

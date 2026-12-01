@@ -525,3 +525,109 @@ func TestLoad_InvalidIntEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_Tags(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tspages.toml")
+	if err := os.WriteFile(path, []byte(`
+[tailscale]
+tags = ["tag:one", "tag:two"]
+`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Tailscale.Tags) != 2 || cfg.Tailscale.Tags[0] != "tag:one" || cfg.Tailscale.Tags[1] != "tag:two" {
+		t.Errorf("tags = %v", cfg.Tailscale.Tags)
+	}
+}
+
+func TestLoad_TagsFromEnv(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tspages.toml")
+	if err := os.WriteFile(path, []byte("[tailscale]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TSPAGES_TAGS", "tag:one, tag:two")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Tailscale.Tags) != 2 || cfg.Tailscale.Tags[0] != "tag:one" || cfg.Tailscale.Tags[1] != "tag:two" {
+		t.Errorf("tags = %v", cfg.Tailscale.Tags)
+	}
+}
+
+func TestLoad_TagsDefault(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tspages.toml")
+	if err := os.WriteFile(path, []byte("[tailscale]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Tailscale.Tags) != 1 || cfg.Tailscale.Tags[0] != "tag:pages" {
+		t.Errorf("tags = %v, want default [tag:pages]", cfg.Tailscale.Tags)
+	}
+}
+
+func TestLoad_TagsExplicitlyEmptyTOML(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tspages.toml")
+	if err := os.WriteFile(path, []byte("[tailscale]\ntags = []\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Tailscale.Tags) != 0 {
+		t.Errorf("tags = %v, want explicitly empty", cfg.Tailscale.Tags)
+	}
+}
+
+func TestLoad_TagsExplicitlyEmptyEnv(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tspages.toml")
+	if err := os.WriteFile(path, []byte("[tailscale]\ntags = [\"tag:from-file\"]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// An empty-but-set env var is an explicit "no tags" and beats the file.
+	t.Setenv("TSPAGES_TAGS", "")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Tailscale.Tags) != 0 {
+		t.Errorf("tags = %v, want explicitly empty", cfg.Tailscale.Tags)
+	}
+}
+
+func TestLoad_TagsEnvOverridesTOML(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tspages.toml")
+	if err := os.WriteFile(path, []byte("[tailscale]\ntags = [\"tag:from-file\"]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TSPAGES_TAGS", "tag:from-env")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Tailscale.Tags) != 1 || cfg.Tailscale.Tags[0] != "tag:from-env" {
+		t.Errorf("tags = %v, want env value", cfg.Tailscale.Tags)
+	}
+}
