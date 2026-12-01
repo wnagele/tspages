@@ -111,6 +111,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+          pattern: tspages-*
 
       - name: Generate checksums
         run: sha256sum tspages-* > checksums.txt
